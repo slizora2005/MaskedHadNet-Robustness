@@ -1,65 +1,81 @@
-# MaskedHadNet-Robustness: Tensor Completion via Generalized Hadamard Products
+# MaskHadNet: masked-loss HadNet for tensor completion
 
-A robust extension of the **HadNet** architecture, specifically designed for tensor completion and recovery in the presence of extreme data loss. This project addresses a key future research direction identified by Panchal et al. (2025) by benchmarking the efficacy of a **Masked Loss** approach against fundamental tensor decomposition methods.
+A small study of how **HadNet** ([Panchal, Sahoo & Behera, 2025](#references)), a neural tensor decomposition built on generalized Hadamard products, behaves when entries of the input tensor are missing, and how much a **masked reconstruction loss** helps.
 
-## 1. Project Overview
+Done under the guidance of Prof. J.K. Sahoo (BITS Pilani, K K Birla Goa Campus).
 
-**MaskHadNet** is an unsupervised neural tensor decomposition model. It is an extension of the work by **Panchal, Sahoo, and Behera** in their paper, *"Tensor decomposition and neural architectures through generalized Hadamard products"* (2025).
+## Idea
 
-While the original HadNet is optimized for low-rank tensor approximation, this project introduces a binary mask into the loss function to enable **robust tensor completion**. By ignoring corrupted or missing pixels during optimization, the model leverages its low-rank Hadamard bottleneck to infer the underlying signal—successfully fulfilling the authors' call for future research into incomplete and corrupted data analysis.
-
-## 2. Core Methodology
-
-The model approximates a target tensor $\mathcal{X}$ as the element-wise product of two factorized components using the Generalized Hadamard Product:
+HadNet approximates a third-order tensor as an element-wise product of two generalized Hadamard (slice-wise) products:
 
 $$\mathcal{X} \approx (\mathcal{W}_1 \square \mathcal{H}_1) \circ (\mathcal{W}_2 \square \mathcal{H}_2)$$
 
-*   **Generalized Hadamard Product ($\square$):** Implemented via the Hadamard transformation operator $T$, which enables block-wise multiplication across tensor slices.
-*   **Hadamard Product ($\circ$):** Standard element-wise multiplication.
-*   **Masked Loss Function:** To facilitate completion, the Frobenius norm is calculated exclusively over observed indices $\Omega$:
+The original model fits every entry of $\mathcal{X}$. When entries are missing (set to zero), it therefore also learns to reproduce the holes. MaskHadNet only changes the loss so that it is computed over observed entries $\Omega$:
 
-$$\mathcal{L} = \| \text{Mask} \odot (\mathcal{X}_{true} - \mathcal{X}_{pred}) \|_F$$
+$$\mathcal{L} = \lVert M \odot (\mathcal{X} - \hat{\mathcal{X}}) \rVert_F$$
 
-## 3. Experimental Results
+and initializes the factors from a truncated SVD of the mean-filled tensor. This is the standard recipe for turning a low-rank model into a completion method; the question here is how well it works with HadNet's structure.
 
-The benchmarks compare MaskHadNet against three primary baselines defined in the source paper: **TSVD** (Tensor Singular Value Decomposition), **TBCD** (Tensor Block-Coordinate Descent), and standard **HadNet**.
+## Setup
 
-### Quantitative Analysis and Key Findings
+- **Methods:** TSVD (per-slice truncated SVD), TBCD (block-coordinate descent from the paper, mask-aware), HadNet (unmasked loss), MaskHadNet (masked loss). Neural models use Adam (lr 0.05) for 800–1000 steps.
+- **Masks:** random pixel dropout, random rectangular blocks, and whole frontal slices (channels).
+- **Data:**
+  - *Natural image:* one 64×64 RGB photo, rank 10, 20/40/60% random dropout.
+  - *Rank × missing-rate sweeps:* a **synthetic, smooth 64×64×3 tensor** (sinusoids and a product term), and a 30-slice smooth synthetic tensor for the slice-mask sweep. These tensors are close to low rank, so absolute PSNR values are much higher than for natural images.
+- **Metric:** PSNR (dB) against the uncorrupted tensor, over all entries. Single run per cell, no repeated seeds.
 
-A phase-space analysis across varying Tensor Ranks (2 to 40) and Missing Data Rates (10% to 80%) reveals a stark contrast in the inductive biases of these methods:
+## Results
 
-*   **Catastrophic Overfitting vs. Extreme Resilience:** At 80% sparsity, standard HadNet experiences total signal collapse (PSNR ~4.2–5.0 dB) as it converges on the corruption. MaskHadNet maintains high-fidelity reconstruction (37.9–44.1 dB), proving the masked loss successfully decouples signal from noise.
-*   **The Model Complexity Paradox:** Increasing rank inversely impacts standard approximation on corrupted data. MaskHadNet inverts this: at low sparsity (10%), higher ranks capture finer detail (peak 47.8 dB), while at high sparsity (80%), lower ranks act as a regularizer to prevent data hallucination.
-*   **Analytical Baseline Benchmarking:** Analytical baselines like **TSVD** (~15.1 dB) and **TBCD** (~16.8 dB) marginally outperform standard HadNet because they utilize initial mean-filling. However, MaskHadNet establishes a superior performance tier (~41.7–45.3 dB), proving neural optimization with masked loss is strictly superior to iterative analytical descent for completion tasks.
-*   **Spatial and Channel Recovery:** MaskHadNet successfully "inpaints" large spatial blocks (Block Mask) and reconstructs entirely missing color channels (Slice Mask) by learning cross-slice mathematical correlations.
+### Natural image, random dropout (rank 10)
 
-### Performance Summary
+| Missing | TSVD | TBCD | HadNet | MaskHadNet |
+|---:|---:|---:|---:|---:|
+| 20% | 15.1 | 16.9 | 15.0 | **21.3** |
+| 40% | 11.8 | 13.0 | 11.5 | **18.0** |
+| 60% | 9.7 | 10.1 | 9.7 | **12.4** |
 
-| Mask Type | Corruption Scenario | HadNet (Standard) | MaskedHadNet (Extension) | Improvement (dB) |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Random Mask** | Pixel-level Dropout | ~15.02 dB | ~21.30 dB | +6.28 dB |
-| **2. Block Mask** | Spatial Occlusion | ~6.80 dB | ~44.10 dB | +37.30 dB |
-| **3. Slice Mask** | Channel Failure | ~5.00 dB | ~44.10 dB | +39.10 dB |
+![PSNR vs missing rate](outputs/PSNR_comparison.png)
 
-## 4. Acknowledgments
+MaskHadNet is the best of the four at every rate, by about 4–5 dB over TBCD at 20–40% missing. Recovery quality on a real image is still modest, and the gap narrows at 60%.
 
-This research implementation and robustness study is built upon the mathematical foundations established in:
+### Synthetic tensors, rank × missing-rate sweeps
 
-> **Panchal, A., Sahoo, J. K., & Behera, R.** 
-> *"Tensor decomposition and neural architectures through generalized Hadamard products"* 
-> Department of Mathematics, BITS Pilani KK Birla Goa Campus.
+Heatmaps for every method are in `outputs/random_mask/`, `outputs/block_mask/` and `outputs/slice_mask/`. On the smooth synthetic tensor:
 
-Special thanks to **Prof. J.K. Sahoo**, under whose guidance this project was conducted. The innovative work on generalized Hadamard products provided the essential foundation for this analysis of model robustness in missing data scenarios.
+- Unmasked HadNet and TSVD fit the zeroed entries, so their PSNR falls quickly as the missing rate grows (unmasked HadNet: about 13 dB at 10% block occlusion, under 7 dB from 50% up).
+- MaskHadNet stays in the 32–48 dB range across ranks and missing rates for block masks, including 80% missing.
+- The MaskHadNet heatmaps are noisy (not monotonic in rank or missing rate), which is consistent with single runs and a fixed step budget.
 
-## 5. Repository Structure
+![MaskHadNet block-mask heatmap](outputs/block_mask/maskhadnet_block_robustness_heatmap.png)
 
-The results are stored categorically in the `outputs/` directory:
+### Takeaways and limitations
+
+- Masking the loss is what makes HadNet usable for completion. The large gaps against unmasked HadNet mostly reflect that the baseline was never designed to ignore missing entries, so it is a sanity check more than a head-to-head win.
+- The high PSNR values come from smooth, nearly low-rank synthetic data. Results on natural images (above) are much lower.
+- One image, one synthetic tensor family, one seed per configuration. Natural next steps: several seeds with error bars, more images and real multi-channel data (e.g. hyperspectral), and comparison with standard completion baselines (e.g. t-SVD nuclear-norm completion).
+
+## Running
+
+```bash
+pip install -r requirements.txt
+python maskhadnet.py
+```
+
+`maskhadnet.py` is an export of the original Colab notebook. It runs each experiment in turn (the natural-image comparison, then the random, block and slice sweeps) and writes figures to `./outputs` and `./plots_and_outputs`. The full sweep takes a while on CPU; a GPU is used if available.
+
+## Repository layout
 
 ```text
-├── maskhadnet.py        # Core implementation and experiment script
-├── README.md            # Project documentation
+├── maskhadnet.py          # models, baselines, masks and all experiments
+├── requirements.txt
 └── outputs/
-    ├── random_mask/      # Heatmaps for pixel-level dropout
-    ├── block_mask/       # Heatmaps for spatial occlusions
-    ├── slice_mask/       # Heatmaps for channel-wise failure
-    └── comparisons/      # PSNR vs. Missing Rate line graphs
+    ├── PSNR_comparison.png    # natural image, random dropout
+    ├── random_mask/           # rank × missing-rate heatmaps (synthetic)
+    ├── block_mask/
+    └── slice_mask/
+```
+
+## References
+
+Panchal, A., Sahoo, J. K., & Behera, R. (2025). *Tensor decomposition and neural architectures through generalized Hadamard products.* BITS Pilani, K K Birla Goa Campus.

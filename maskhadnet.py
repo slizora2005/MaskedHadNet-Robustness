@@ -1,17 +1,29 @@
 # -*- coding: utf-8 -*-
 
-# File was ran in Google Colab in multiple cells. All heatmaps and the line graph comparison are neatly arranged in the outputs folder.
+# Exported from a Google Colab notebook (one cell per section). Running the file executes
+# every experiment in sequence; the figures checked into outputs/ come from these runs.
 """
 MaskHadNet: Robustness of HadNet/TSVD/TBCD to Missing Image Data
 Extension of: "Tensor decomposition and neural architectures through
 generalized Hadamard products" (Panchal, Sahoo, Behera)
 
 """
+import io
+import os
+import time
+import warnings
+
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import requests
-import io
+import torch
+import torch.nn as nn
+import torch.optim as optim
 from PIL import Image
+from skimage.metrics import peak_signal_noise_ratio as psnr_metric
+from skimage.metrics import structural_similarity as ssim_metric
+from tqdm import tqdm
 
 # 1. OUTPUTTING TEST IMAGE
 
